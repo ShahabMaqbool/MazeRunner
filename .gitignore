@@ -1,0 +1,27 @@
+# Python cache
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Compiled files
+*.exe
+*.o
+*.obj
+
+# Large generated mazes
+mazes/*10000*.txt
+mazes/*5000*.txt
+
+# Private files
+.env
+.env.*
+*.pem
+*.key
+
+# Temporary files
+*.tmp
+*.log
+~$*
+.vscode/
+*.key

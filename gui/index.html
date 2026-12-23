@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MazeRunner — Pathfinding Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; font-family: 'Inter', sans-serif; }
+    html, body { height: 100%; margin: 0; background: #0f172a; color: #f8fafc; overflow: hidden; }
+    canvas { touch-action: none; image-rendering: pixelated; cursor: crosshair; }
+    .glass { background: rgba(30, 41, 59, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.15); }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); transition: transform 0.1s, opacity 0.2s; }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-primary:active { transform: scale(0.97); }
+    .btn-tool.active { background: #0ea5e9; color: #fff; border-color: #38bdf8; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
+</head>
+<body class="h-screen overflow-hidden flex flex-col">
+
+  <!-- Header -->
+  <header class="glass px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center font-extrabold text-base shadow-lg">M</div>
+      <div>
+        <h1 class="text-base font-bold leading-tight tracking-tight">MazeRunner <span class="text-sky-400 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-500/10 border border-sky-500/30 ml-1">Group 18</span></h1>
+        <p class="text-[11px] text-slate-400">Parallel Pathfinding Engine — BFS • Dijkstra • A* • OpenMP • MPI</p>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btnRun" class="btn-primary px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-lg flex items-center gap-1.5">
+        <span>▶</span> Run Search
+      </button>
+      <button id="btnCompare" class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg transition flex items-center gap-1.5">
+        <span>⚡</span> Compare All 3
+      </button>
+      <button id="btnMpi" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-cyan-700 hover:bg-cyan-600 text-white transition">
+        MPI Batch
+      </button>
+      <button id="btnClearPath" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 transition">
+        Clear Path
+      </button>
+      <button id="btnGenMaze" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition">
+        Generate Maze
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 flex flex-col lg:flex-row gap-3 p-3 w-full min-h-0 overflow-hidden">
+
+    <!-- Left Sidebar Controls -->
+    <aside class="w-full lg:w-[310px] flex flex-col gap-3 shrink-0 overflow-y-auto pr-0.5">
+
+      <!-- Algorithm & Grid Settings -->
+      <div class="glass rounded-2xl p-3.5 flex flex-col gap-2.5">
+        <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Algorithm & Grid</h2>
+
+        <div>
+          <label class="text-[11px] text-slate-300 block mb-1">Algorithm Picker</label>
+          <select id="algoSelect" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs sm:text-sm text-white focus:outline-none focus:border-sky-500">
+            <option value="bfs">BFS (Breadth-First Search)</option>
+            <option value="dijkstra">Dijkstra's Algorithm</option>
+            <option value="astar" selected>A* (Manhattan Heuristic)</option>
+            <option value="omp">OpenMP Parallel BFS</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="text-[11px] text-slate-300 block mb-1">Grid Size</label>
+            <select id="sizeSelect" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-white">
+              <option value="25">25 × 25</option>
+              <option value="41" selected>41 × 41</option>
+              <option value="61">61 × 61</option>
+              <option value="101">101 × 101</option>
+              <option value="201">201 × 201</option>
+              <option value="501">501 × 501</option>
+              <option value="10000">10000 × 10000 (preview)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-300 block mb-1">Threads</label>
+            <input id="threadsInput" type="number" min="1" max="16" value="4" class="w-full bg-slate-900 border border-slate-700 rounded-xl px-2 py-1.5 text-xs text-white">
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-300 block mb-1">Zoom (<span id="zoomLabel">1.0x</span>)</label>
+            <input id="zoomRange" type="range" min="0.5" max="2.0" step="0.1" value="1" class="w-full accent-sky-500 mt-1.5">
+          </div>
+        </div>
+
+        <div>
+          <div class="flex justify-between text-[11px] text-slate-300 mb-1">
+            <span>Animation Speed</span>
+            <span id="speedLabel">Fast</span>
+          </div>
+          <input id="speedRange" type="range" min="1" max="100" value="85" class="w-full accent-sky-500">
+        </div>
+
+        <label class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-dashed border-slate-600 text-xs font-medium text-slate-300 cursor-pointer transition">
+          <span>📷 Load Map Image (PNG/JPG)</span>
+          <input id="imgInput" type="file" accept="image/*" class="hidden">
+        </label>
+      </div>
+
+      <!-- Drawing Tools -->
+      <div class="glass rounded-2xl p-3.5 flex flex-col gap-2.5">
+        <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Canvas Tools (Click / Drag)</h2>
+        <div class="grid grid-cols-2 gap-2">
+          <button data-tool="wall" class="btn-tool active px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-200">⬛ Draw Wall</button>
+          <button data-tool="erase" class="btn-tool px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800 text-slate-200">⬜ Erase</button>
+          <button data-tool="start" class="btn-tool px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800 text-emerald-400">🟢 Set Start</button>
+          <button data-tool="goal" class="btn-tool px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-800 text-rose-400">🔴 Set Goal</button>
+        </div>
+        <button id="btnClearWalls" class="w-full py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+          Clear All Walls
+        </button>
+      </div>
+
+      <!-- Live Statistics Panel -->
+      <div class="glass rounded-2xl p-3.5 flex flex-col gap-2.5">
+        <h2 class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Statistics Panel</h2>
+        <div id="singleStats" class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Visited</div>
+            <div id="statVisited" class="text-sm font-bold text-sky-400">0</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Time (ms)</div>
+            <div id="statTime" class="text-sm font-bold text-amber-400">0.0</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Path Len</div>
+            <div id="statLength" class="text-sm font-bold text-emerald-400">0</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-3 text-[11px] text-slate-400">
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></i> Start</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></i> Goal</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-sky-500/70 inline-block"></i> Visited</span>
+          <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></i> Shortest Path</span>
+        </div>
+      </div>
+
+      <!-- Status Message Box -->
+      <div id="statusBox" class="glass rounded-xl px-3.5 py-2 text-xs text-slate-300 border-l-4 border-sky-500">
+        Ready! Connected mode checks <b>/api/*</b> (C++ engine) with automatic browser fallback.
+      </div>
+    </aside>
+
+    <!-- Right Canvas Area -->
+    <section class="flex-1 flex flex-col gap-3 min-w-0 min-h-0">
+      <div id="singleView" class="glass rounded-2xl p-3 flex-1 flex items-center justify-center overflow-auto min-h-0">
+        <canvas id="mazeCanvas" class="rounded-lg shadow-2xl border border-slate-700"></canvas>
+      </div>
+
+      <div id="compareView" class="hidden flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 min-h-0 overflow-auto">
+        <div class="glass rounded-2xl p-3 flex flex-col gap-2 min-h-0">
+          <div class="flex justify-between items-center shrink-0">
+            <h3 class="text-sm font-bold text-sky-400">BFS</h3>
+            <span id="cmpBfsStats" class="text-[11px] text-slate-300"></span>
+          </div>
+          <div class="flex-1 flex items-center justify-center min-h-0">
+            <canvas id="cmpCanvasBfs" class="max-w-full max-h-full rounded-lg border border-slate-700"></canvas>
+          </div>
+        </div>
+        <div class="glass rounded-2xl p-3 flex flex-col gap-2 min-h-0">
+          <div class="flex justify-between items-center shrink-0">
+            <h3 class="text-sm font-bold text-indigo-400">Dijkstra</h3>
+            <span id="cmpDijkstraStats" class="text-[11px] text-slate-300"></span>
+          </div>
+          <div class="flex-1 flex items-center justify-center min-h-0">
+            <canvas id="cmpCanvasDijkstra" class="max-w-full max-h-full rounded-lg border border-slate-700"></canvas>
+          </div>
+        </div>
+        <div class="glass rounded-2xl p-3 flex flex-col gap-2 min-h-0">
+          <div class="flex justify-between items-center shrink-0">
+            <h3 class="text-sm font-bold text-emerald-400">A*</h3>
+            <span id="cmpAstarStats" class="text-[11px] text-slate-300"></span>
+          </div>
+          <div class="flex-1 flex items-center justify-center min-h-0">
+            <canvas id="cmpCanvasAstar" class="max-w-full max-h-full rounded-lg border border-slate-700"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let N = 41;
+    let grid = [];
+    let start = { r: 1, c: 1 };
+    let goal = { r: N - 2, c: N - 2 };
+    let visitedOverlay = new Set();
+    let pathOverlay = [];
+    let currentTool = 'wall';
+    let isDrawing = false;
+    let animToken = 0;
+    let largePreview = null;
+    let largeBusy = false;
+    function resetStats() { for (const id of ["statVisited", "statTime", "statLength"]) document.getElementById(id).textContent = "0"; }
+    function clearResults() { animToken++; visitedOverlay.clear(); pathOverlay = []; resetStats(); }
+
+    const canvas = document.getElementById('mazeCanvas');
+    const ctx = canvas.getContext('2d');
+    const zoomRange = document.getElementById('zoomRange');
+    const speedRange = document.getElementById('speedRange');
+
+    function setStatus(msg, color = 'border-sky-500') {
+      const box = document.getElementById('statusBox');
+      box.className = `glass rounded-xl px-3.5 py-2 text-xs text-slate-200 border-l-4 ${color}`;
+      box.textContent = msg.replace(/<\/?b>/g, "");
+    }
+
+    function key(r, c) { return r * N + c; }
+
+    function initGrid(size) {
+      clearResults();
+      N = size;
+      if (N === 10000) { grid = []; largePreview = null; showSingleView(); largeAction("preview"); return; }
+      grid = Array.from({ length: N }, () => new Uint8Array(N));
+      start = { r: 1, c: 1 };
+      goal = { r: N - 2, c: N - 2 };
+      visitedOverlay.clear();
+      pathOverlay = [];
+      generateMaze();
+      resizeCanvas();
+    }
+
+    function resizeCanvas() {
+      const zoom = parseFloat(zoomRange.value);
+      const container = document.getElementById('singleView');
+      if (!container) return;
+      const maxW = Math.max(240, container.clientWidth - 24);
+      const maxH = Math.max(240, container.clientHeight - 24);
+      const base = Math.min(maxW, maxH);
+      const sizePx = Math.max(180, Math.floor(base * zoom));
+      canvas.width = sizePx;
+      canvas.height = sizePx;
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+    }
+
+    function generateMaze() {
+      if (N === 10000) { largeAction("generate"); return; }
+      clearResults();
+      grid = Array.from({ length: N }, () => new Uint8Array(N).fill(1));
+      const stack = [[1, 1]];
+      grid[1][1] = 0;
+      const dirs = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+      while (stack.length) {
+        const [r, c] = stack[stack.length - 1];
+        const shuffled = dirs.slice().sort(() => Math.random() - 0.5);
+        let carved = false;
+        for (const [dr, dc] of shuffled) {
+          const nr = r + dr, nc = c + dc;
+          if (nr > 0 && nr < N - 1 && nc > 0 && nc < N - 1 && grid[nr][nc] === 1) {
+            grid[r + dr / 2][c + dc / 2] = 0;
+            grid[nr][nc] = 0;
+            stack.push([nr, nc]);
+            carved = true;
+            break;
+          }
+        }
+        if (!carved) stack.pop();
+      }
+      const extraOpenings = Math.floor(N * N * 0.08);
+      for (let i = 0; i < extraOpenings; i++) {
+        grid[1 + Math.floor(Math.random() * (N - 2))][1 + Math.floor(Math.random() * (N - 2))] = 0;
+      }
+      start = { r: 1, c: 1 };
+      goal = { r: N - 2, c: N - 2 };
+      grid[start.r][start.c] = 0;
+      grid[goal.r][goal.c] = 0;
+      visitedOverlay.clear();
+      pathOverlay = [];
+      showSingleView();
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+      setStatus(`Generated <b>${N}×${N}</b> maze. Ready to solve!`);
+    }
+
+    function drawGrid(targetCtx, sizePx, visitedSet, pathArr) {
+      if (N === 10000) {
+        targetCtx.fillStyle = '#1e293b'; targetCtx.fillRect(0,0,sizePx,sizePx);
+        if (largePreview) { targetCtx.imageSmoothingEnabled = false; targetCtx.drawImage(largePreview,0,0,sizePx,sizePx); }
+        return;
+      }
+      const cell = sizePx / N;
+      targetCtx.fillStyle = '#0f172a';
+      targetCtx.fillRect(0, 0, sizePx, sizePx);
+      for (let r = 0; r < N; r++) {
+        for (let c = 0; c < N; c++) {
+          targetCtx.fillStyle = grid[r][c] === 1 ? '#1e293b' : '#f8fafc';
+          targetCtx.fillRect(c * cell, r * cell, Math.ceil(cell), Math.ceil(cell));
+        }
+      }
+      targetCtx.fillStyle = 'rgba(14, 165, 233, 0.55)';
+      visitedSet.forEach(k => {
+        const r = Math.floor(k / N), c = k % N;
+        targetCtx.fillRect(c * cell, r * cell, Math.ceil(cell), Math.ceil(cell));
+      });
+      targetCtx.fillStyle = '#fbbf24';
+      for (const k of pathArr) {
+        const r = Math.floor(k / N), c = k % N;
+        targetCtx.fillRect(c * cell, r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+      targetCtx.fillStyle = '#10b981';
+      targetCtx.fillRect(start.c * cell, start.r * cell, Math.ceil(cell), Math.ceil(cell));
+      targetCtx.fillStyle = '#f43f5e';
+      targetCtx.fillRect(goal.c * cell, goal.r * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+
+    function runAlgorithmLocal(type) {
+      const t0 = performance.now();
+      const total = N * N;
+      const dist = new Float32Array(total).fill(Infinity);
+      const parent = new Int32Array(total).fill(-1);
+      const closed = new Uint8Array(total);
+      const visitedOrder = [];
+      const sKey = key(start.r, start.c);
+      const gKey = key(goal.r, goal.c);
+      dist[sKey] = 0;
+      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      let found = false;
+
+      if (type === 'bfs' || type === 'omp') {
+        const queue = [sKey];
+        closed[sKey] = 1;
+        let head = 0;
+        while (head < queue.length) {
+          const cur = queue[head++];
+          visitedOrder.push(cur);
+          if (cur === gKey) { found = true; break; }
+          const r = Math.floor(cur / N), c = cur % N;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr, nc = c + dc;
+            if (nr >= 0 && nr < N && nc >= 0 && nc < N && grid[nr][nc] === 0) {
+              const nk = key(nr, nc);
+              if (!closed[nk]) {
+                closed[nk] = 1;
+                parent[nk] = cur;
+                dist[nk] = dist[cur] + 1;
+                queue.push(nk);
+              }
+            }
+          }
+        }
+      } else {
+        const pq = [{ k: sKey, f: 0 }];
+        const h = (r, c) => type === 'astar' ? (Math.abs(r - goal.r) + Math.abs(c - goal.c)) : 0;
+        while (pq.length) {
+          let bestIdx = 0;
+          for (let i = 1; i < pq.length; i++) if (pq[i].f < pq[bestIdx].f) bestIdx = i;
+          const { k: cur } = pq.splice(bestIdx, 1)[0];
+          if (closed[cur]) continue;
+          closed[cur] = 1;
+          visitedOrder.push(cur);
+          if (cur === gKey) { found = true; break; }
+          const r = Math.floor(cur / N), c = cur % N;
+          for (const [dr, dc] of dirs) {
+            const nr = r + dr, nc = c + dc;
+            if (nr >= 0 && nr < N && nc >= 0 && nc < N && grid[nr][nc] === 0) {
+              const nk = key(nr, nc);
+              const ng = dist[cur] + 1;
+              if (ng < dist[nk]) {
+                dist[nk] = ng;
+                parent[nk] = cur;
+                pq.push({ k: nk, f: ng + h(nr, nc) });
+              }
+            }
+          }
+        }
+      }
+
+      const path = [];
+      if (found) {
+        let cur = gKey;
+        while (cur !== -1) { path.push(cur); cur = parent[cur]; }
+        path.reverse();
+      }
+      return { visitedOrder, path, dist: found ? path.length : 0, elapsed: performance.now() - t0, found };
+    }
+
+    async function runEngineOrLocal(algo, threads) {
+      const token = animToken;
+      try {
+        const resp = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            algo, threads, start, goal,
+            grid: grid.map(row => Array.from(row))
+          })
+        });
+        if (!resp.ok) throw new Error('backend unavailable');
+        const data = await resp.json();
+        return {
+          source: 'C++ Engine',
+          visitedOrder: (data.visited || []).map(([r, c]) => key(r, c)),
+          path: (data.path || []).map(([r, c]) => key(r, c)),
+          dist: data.dist ?? 0,
+          elapsed: data.timeMs ?? 0,
+          found: Boolean(data.found),
+          visitedCount: data.visitedCount ?? (data.visited || []).length
+        };
+      } catch {
+        if (token !== animToken) return null;
+        const local = runAlgorithmLocal(algo);
+        return { ...local, source: 'Browser Fallback', visitedCount: local.visitedOrder.length };
+      }
+    }
+
+    function showSingleView() {
+      document.getElementById('singleView').classList.remove('hidden');
+      document.getElementById('compareView').classList.add('hidden');
+      resizeCanvas();
+    }
+
+    async function largeAction(action) {
+      if (largeBusy) return;
+      const token = ++animToken;
+      largeBusy = true; resetStats();
+      const sizeSelect = document.getElementById('sizeSelect'); sizeSelect.disabled = true;
+      setStatus('Large maze: C++ engine working...');
+      try {
+        const resp = await fetch('/api/large', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action, algo:document.getElementById('algoSelect').value, threads:Number(document.getElementById('threadsInput').value)})});
+        const d = await resp.json(); if (!resp.ok) throw new Error(d.error);
+        if (token !== animToken) return;
+        if (d.preview) {
+          const raw = atob(d.preview); largePreview = document.createElement('canvas'); largePreview.width = largePreview.height = 1000;
+          const c = largePreview.getContext('2d'), im = c.createImageData(1000,1000);
+          for(let i=0;i<raw.length;i++){ const v=raw.charCodeAt(i); im.data.set([v,v,v,255],i*4); } c.putImageData(im,0,0); resizeCanvas();
+          setStatus('10000 × 10000 maze: sampled preview only. BFS/OpenMP, fixed corner endpoints, no path overlay.');
+        } else {
+          document.getElementById('statVisited').textContent=d.visitedCount;
+          document.getElementById('statTime').textContent=d.timeMs.toFixed(2);
+          document.getElementById('statLength').textContent=d.dist >= 0 ? d.dist+1 : 'N/A';
+          setStatus('C++ large search: distance '+d.dist+' edges; no trace or path overlay.');
+        }
+      } catch(e) { if(token===animToken) setStatus(e.message,'border-rose-500'); }
+      finally { largeBusy=false; sizeSelect.disabled=false; }
+    }
+    async function animateSingle() {
+      if (N === 10000) { largeAction('run'); return; }
+      resetStats();
+      showSingleView();
+      const myToken = ++animToken;
+      visitedOverlay.clear();
+      pathOverlay = [];
+      const algo = document.getElementById('algoSelect').value;
+      const threads = parseInt(document.getElementById('threadsInput').value || '4', 10);
+      const res = await runEngineOrLocal(algo, threads);
+      if (myToken !== animToken) return;
+
+      const batchSize = Math.max(1, Math.floor((parseInt(speedRange.value) / 100) * (N * 2)));
+      for (let i = 0; i < res.visitedOrder.length; i += batchSize) {
+        if (myToken !== animToken) return;
+        for (let j = i; j < Math.min(i + batchSize, res.visitedOrder.length); j++) visitedOverlay.add(res.visitedOrder[j]);
+        drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+        document.getElementById('statVisited').textContent = visitedOverlay.size;
+        await new Promise(r => requestAnimationFrame(r));
+      }
+
+      if (myToken !== animToken) return;
+      pathOverlay = res.path;
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+      const pathLen = res.path.length > 0 ? res.path.length : res.dist;
+      document.getElementById('statVisited').textContent = res.visitedCount;
+      document.getElementById('statTime').textContent = res.elapsed.toFixed(2);
+      document.getElementById('statLength').textContent = res.found ? pathLen : 'N/A';
+
+      setStatus(
+        res.found
+          ? `[${res.source}] <b>${algo.toUpperCase()}</b> path <b>${pathLen}</b> cells (visited <b>${res.visitedCount}</b> in <b>${res.elapsed.toFixed(2)} ms</b>).`
+          : `No path found between Start and Goal!`,
+        res.found ? 'border-emerald-500' : 'border-rose-500'
+      );
+    }
+
+    async function runCompareAll() {
+      if (N === 10000) { setStatus("Compare is available up to 501 × 501."); return; }
+      const token = ++animToken; resetStats();
+      document.getElementById('singleView').classList.add('hidden');
+      document.getElementById('compareView').classList.remove('hidden');
+
+      let backendData = null;
+      try {
+        const resp = await fetch('/api/compare', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ start, goal, grid: grid.map(row => Array.from(row)) })
+        });
+        if (resp.ok) backendData = await resp.json();
+      } catch {}
+
+      if (token !== animToken) return;
+      const configs = [
+        { id: 'cmpCanvasBfs', statId: 'cmpBfsStats', type: 'bfs' },
+        { id: 'cmpCanvasDijkstra', statId: 'cmpDijkstraStats', type: 'dijkstra' },
+        { id: 'cmpCanvasAstar', statId: 'cmpAstarStats', type: 'astar' }
+      ];
+
+      for (const cfg of configs) {
+        let res;
+        if (backendData && backendData[cfg.type]) {
+          const d = backendData[cfg.type];
+          res = {
+            visitedOrder: (d.visited || []).map(([r, c]) => key(r, c)),
+            path: (d.path || []).map(([r, c]) => key(r, c)),
+            elapsed: d.timeMs ?? 0,
+            found: Boolean(d.found),
+            visitedCount: d.visitedCount ?? (d.visited || []).length
+          };
+        } else {
+          const l = runAlgorithmLocal(cfg.type);
+          res = { ...l, visitedCount: l.visitedOrder.length };
+        }
+        const c = document.getElementById(cfg.id);
+        c.width = 360;
+        c.height = 360;
+        drawGrid(c.getContext('2d'), 360, new Set(res.visitedOrder), res.path);
+        document.getElementById(cfg.statId).textContent =
+          `Visited: ${res.visitedCount} | ${res.elapsed.toFixed(2)}ms | Len: ${res.found ? res.path.length : '-'}`;
+      }
+      setStatus(`Side-by-side comparison complete (${backendData ? 'C++ Engine' : 'Browser Fallback'}).`, 'border-emerald-500');
+    }
+
+    async function runMpiBatch() {
+      const count = Number(prompt("Number of MPI queries (200–10000)", "2000"));
+      if (!Number.isInteger(count) || count < 200 || count > 10000) return;
+      const procs = Math.max(1, Math.min(16, Number(document.getElementById("threadsInput").value) || 4));
+      setStatus(`Running ${count} MPI queries (${procs} processes on mazes/500.txt)...`, 'border-cyan-500');
+      try {
+        const resp = await fetch('/api/mpi-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ procs, count, mazePath: 'mazes/500.txt', queriesPath: 'mazes/queries500.txt' })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'MPI failed');
+        setStatus(`<b>MPI Batch:</b> ${data.output.replace(/\n/g, ' | ')}`, 'border-cyan-500');
+      } catch (e) {
+        setStatus(`MPI unavailable in web mode: ${e.message}`, 'border-amber-500');
+      }
+    }
+
+    function getCellFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const c = Math.floor(((clientX - rect.left) / rect.width) * N);
+      const r = Math.floor(((clientY - rect.top) / rect.height) * N);
+      return (r >= 0 && r < N && c >= 0 && c < N) ? { r, c } : null;
+    }
+
+    function applyTool(pos) {
+      if (!pos || N === 10000) return;
+      clearResults();
+      if (currentTool === 'wall' && !(pos.r === start.r && pos.c === start.c) && !(pos.r === goal.r && pos.c === goal.c)) grid[pos.r][pos.c] = 1;
+      else if (currentTool === 'erase') grid[pos.r][pos.c] = 0;
+      else if (currentTool === 'start') { grid[pos.r][pos.c] = 0; start = pos; }
+      else if (currentTool === 'goal') { grid[pos.r][pos.c] = 0; goal = pos; }
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+    }
+
+    canvas.addEventListener('mousedown', e => { isDrawing = true; applyTool(getCellFromEvent(e)); });
+    canvas.addEventListener('mousemove', e => { if (isDrawing) applyTool(getCellFromEvent(e)); });
+    window.addEventListener('mouseup', () => isDrawing = false);
+    canvas.addEventListener('touchstart', e => { isDrawing = true; applyTool(getCellFromEvent(e)); }, { passive: false });
+    canvas.addEventListener('touchmove', e => { if (isDrawing) { e.preventDefault(); applyTool(getCellFromEvent(e)); } }, { passive: false });
+    window.addEventListener('touchend', () => isDrawing = false);
+
+    document.getElementById('imgInput').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (N === 10000) { setStatus("Image loading is available up to 501 × 501."); e.target.value=""; return; }
+      const size = N; const token = ++animToken;
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(img.src);
+        if (N !== size || token !== animToken) return;
+        clearResults();
+        showSingleView();
+        const off = document.createElement('canvas');
+        off.width = N; off.height = N;
+        const octx = off.getContext('2d');
+        octx.drawImage(img, 0, 0, N, N);
+        const data = octx.getImageData(0, 0, N, N).data;
+        for (let r = 0; r < N; r++) {
+          for (let c = 0; c < N; c++) {
+            const idx = (r * N + c) * 4;
+            const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+            grid[r][c] = lum < 128 ? 1 : 0;
+          }
+        }
+        grid[start.r][start.c] = 0;
+        grid[goal.r][goal.c] = 0;
+        visitedOverlay.clear();
+        pathOverlay = [];
+        drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+        setStatus(`Loaded map image into <b>${N}×${N}</b> grid!`);
+      };
+      img.onerror = () => { URL.revokeObjectURL(img.src); setStatus("Invalid image"); };
+      img.src = URL.createObjectURL(file);
+      e.target.value = "";
+    });
+
+    document.querySelectorAll('.btn-tool').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.btn-tool').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentTool = btn.dataset.tool;
+      });
+    });
+
+    document.getElementById('btnRun').addEventListener('click', animateSingle);
+    document.getElementById('btnCompare').addEventListener('click', runCompareAll);
+    document.getElementById('btnMpi').addEventListener('click', runMpiBatch);
+    document.getElementById('btnGenMaze').addEventListener('click', generateMaze);
+    document.getElementById('btnClearPath').addEventListener('click', () => {
+      if (largeBusy) return;
+      resetStats();
+      animToken++;
+      visitedOverlay.clear();
+      pathOverlay = [];
+      showSingleView();
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+      setStatus('Cleared search path.');
+    });
+    document.getElementById('btnClearWalls').addEventListener('click', () => {
+      if (N === 10000) { setStatus("Wall editing is unavailable in large preview mode."); return; }
+      resetStats();
+      animToken++;
+      grid = Array.from({ length: N }, () => new Uint8Array(N));
+      visitedOverlay.clear();
+      pathOverlay = [];
+      drawGrid(ctx, canvas.width, visitedOverlay, pathOverlay);
+      setStatus('All walls cleared.');
+    });
+    document.getElementById('sizeSelect').addEventListener('change', e => initGrid(parseInt(e.target.value, 10)));
+    zoomRange.addEventListener('input', () => {
+      document.getElementById('zoomLabel').textContent = parseFloat(zoomRange.value).toFixed(1) + 'x';
+      resizeCanvas();
+    });
+    speedRange.addEventListener('input', () => {
+      const v = parseInt(speedRange.value, 10);
+      document.getElementById('speedLabel').textContent = v > 70 ? 'Fast' : v > 35 ? 'Medium' : 'Slow';
+    });
+
+    const singleViewEl = document.getElementById('singleView');
+    if (window.ResizeObserver && singleViewEl) {
+      new ResizeObserver(() => resizeCanvas()).observe(singleViewEl);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    window.onload = () => initGrid(41);
+  </script>
+</body>
+</html>
